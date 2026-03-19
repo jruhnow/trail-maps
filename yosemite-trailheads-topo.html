@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Yosemite Wilderness Trailheads</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Source+Code+Pro:wght@400;600&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'DM Sans', system-ui, sans-serif; background: #0c0f08; color: #c0ccb0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+  #header {
+    padding: 10px 16px;
+    background: linear-gradient(180deg, #151a0e, #0c0f08);
+    border-bottom: 1px solid #1e2816;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0; z-index: 1000;
+  }
+  #header .title-block { display: flex; align-items: center; gap: 10px; }
+  #header h1 { font-size: 15px; font-weight: 700; color: #d4dcc4; letter-spacing: 0.3px; }
+  #header .subtitle { font-size: 11px; color: #5a6a4a; }
+
+  #controls {
+    padding: 8px 16px;
+    background: #0e1209;
+    border-bottom: 1px solid #1a2010;
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    flex-shrink: 0; z-index: 1000;
+  }
+  .zone-btn {
+    background: transparent; border: 1px solid #2a3320; border-radius: 6px;
+    padding: 3px 10px; font-size: 11px; color: #4a5a3a; cursor: pointer;
+    font-family: inherit; display: flex; align-items: center; gap: 5px;
+    transition: all 0.15s;
+  }
+  .zone-btn.active { border-color: var(--zone-color); color: var(--zone-color); background: var(--zone-bg); }
+  .zone-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  #search {
+    background: #141a0e; border: 1px solid #2a3320; border-radius: 6px;
+    padding: 4px 10px; color: #c0ccb0; font-size: 12px; font-family: inherit;
+    outline: none; width: 180px; margin-left: auto;
+  }
+
+  #main { display: flex; flex: 1; overflow: hidden; }
+
+  #map { flex: 1; z-index: 1; background: #1a2010; }
+
+  #tile-error {
+    display: none;
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 999; background: #1a2510ee; border: 1px solid #3a5a2a;
+    border-radius: 12px; padding: 24px 32px; text-align: center;
+    max-width: 420px; pointer-events: auto;
+  }
+  #tile-error h2 { font-size: 16px; color: #d4dcc4; margin-bottom: 8px; }
+  #tile-error p { font-size: 13px; color: #8a9a72; line-height: 1.6; }
+  #tile-error code { background: #0c0f08; padding: 2px 6px; border-radius: 4px; font-size: 12px; color: #a4b88a; }
+  #tile-error .btn { 
+    display: inline-block; margin-top: 12px; padding: 8px 20px; 
+    background: linear-gradient(135deg, #3a6a2a, #2a5a1a); color: #e0f0d0; 
+    border: none; border-radius: 8px; font-size: 13px; cursor: pointer; 
+    font-family: inherit; text-decoration: none;
+  }
+
+  #sidebar {
+    width: 320px; overflow-y: auto; background: #0a0d06;
+    border-left: 1px solid #1e2816; flex-shrink: 0; z-index: 1000;
+  }
+  #sidebar-header {
+    padding: 8px 12px; font-size: 11px; color: #5a6a4a;
+    border-bottom: 1px solid #1a2010; position: sticky; top: 0;
+    background: #0a0d06; z-index: 2;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  #sidebar-header select {
+    background: #141a0e; border: 1px solid #2a3320; border-radius: 4px;
+    padding: 2px 6px; color: #8a9a72; font-size: 10px; font-family: inherit; outline: none;
+  }
+
+  .th-item {
+    padding: 7px 12px; border-bottom: 1px solid #111408; cursor: pointer;
+    transition: background 0.1s;
+  }
+  .th-item:hover { background: #141a0e; }
+  .th-item.selected { background: var(--sel-bg, #141a0e); }
+  .th-row { display: flex; justify-content: space-between; align-items: center; }
+  .th-name { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+  .th-name span { font-size: 12px; color: #a0b090; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .th-item.selected .th-name span { color: #e0e8d0; font-weight: 600; }
+  .th-quota { font-size: 11px; color: #6a7a5a; white-space: nowrap; font-family: 'Source Code Pro', monospace; }
+  .th-quota strong { color: #8a9a72; }
+  .th-detail {
+    margin-top: 5px; padding-left: 13px; font-size: 11px; line-height: 1.6;
+    color: #7a8a6a; display: none;
+  }
+  .th-item.selected .th-detail { display: block; }
+  .th-detail .label { color: #5a6a4a; }
+
+  .map-layers-ctrl {
+    position: absolute; top: 10px; right: 10px; z-index: 1000;
+    background: #0c0f08ee; border: 1px solid #2a3320; border-radius: 8px;
+    padding: 8px 12px; font-size: 11px;
+  }
+  .map-layers-ctrl label { display: flex; align-items: center; gap: 5px; cursor: pointer; color: #8a9a72; margin: 3px 0; }
+  .map-layers-ctrl input { accent-color: #5a9a5a; }
+
+  /* Leaflet popup overrides */
+  .leaflet-popup-content-wrapper { background: #0c0f08 !important; color: #c0ccb0 !important; border: 1px solid #2a3320 !important; border-radius: 8px !important; }
+  .leaflet-popup-tip { background: #0c0f08 !important; border: 1px solid #2a3320 !important; }
+  .leaflet-popup-content { font-family: 'DM Sans', system-ui, sans-serif !important; font-size: 12px !important; line-height: 1.5 !important; }
+  .popup-name { font-weight: 700; font-size: 13px; color: #d4dcc4; margin-bottom: 4px; }
+  .popup-zone { font-size: 10px; color: var(--zone-color, #8a9a72); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+  .popup-row { display: flex; justify-content: space-between; margin: 2px 0; }
+  .popup-label { color: #5a6a4a; }
+  .popup-val { color: #a4b88a; font-weight: 500; }
+  .popup-note { margin-top: 5px; padding-top: 5px; border-top: 1px solid #1a2010; font-size: 11px; }
+  .popup-note.hd { color: #5a9aca; }
+  .popup-note.warn { color: #c47a3a; }
+
+  .leaflet-control-zoom a { background: #0c0f08 !important; color: #8a9a72 !important; border-color: #2a3320 !important; }
+  .leaflet-control-zoom a:hover { background: #1a2010 !important; color: #d4dcc4 !important; }
+  .leaflet-control-attribution { background: #0c0f08cc !important; color: #3a4a30 !important; font-size: 9px !important; }
+  .leaflet-control-attribution a { color: #5a6a4a !important; }
+
+  @media (max-width: 800px) {
+    #sidebar { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div class="title-block">
+    <span style="font-size:20px">🏔</span>
+    <div>
+      <h1>Yosemite Wilderness Trailheads</h1>
+      <div class="subtitle" id="counter">Loading...</div>
+    </div>
+  </div>
+</div>
+
+<div id="controls">
+  <div id="zone-filters"></div>
+  <input type="text" id="search" placeholder="Search trailheads..." />
+</div>
+
+<div id="main">
+  <div id="map">
+    <div id="tile-error">
+      <h2>🗺️ Map tiles can't load here</h2>
+      <p>The topographic map tiles are blocked in this sandbox environment. <strong>Download this file and open it in your browser</strong> — the full topo map with contour lines, roads, and trails will render perfectly.</p>
+      <p style="margin-top:8px; font-size:11px;">The file is fully self-contained. Just open the <code>.html</code> file in Chrome, Safari, or Firefox.</p>
+    </div>
+  </div>
+  <div id="sidebar">
+    <div id="sidebar-header">
+      <span id="sidebar-count"></span>
+      <select id="sort-select">
+        <option value="name">Sort: Name</option>
+        <option value="quota">Sort: Quota ↓</option>
+        <option value="zone">Sort: Zone</option>
+      </select>
+    </div>
+    <div id="sidebar-list"></div>
+  </div>
+</div>
+
+<script>
+const TRAILHEADS = [
+  // Tioga Road
+  { name: "May Lake", lat: 37.8464, lng: -119.4879, zone: "Tioga Road", q24: 15, q7: 10, toilet: "Vault", notes: "" },
+  { name: "May Lake → Snow Creek", lat: 37.8455, lng: -119.4870, zone: "Tioga Road", q24: 6, q7: 4, toilet: "Vault", notes: "" },
+  { name: "Porcupine Creek", lat: 37.8240, lng: -119.4920, zone: "Tioga Road", q24: 12, q7: 8, toilet: "Vault", notes: "" },
+  { name: "Yosemite Creek", lat: 37.8300, lng: -119.5750, zone: "Tioga Road", q24: 15, q7: 10, toilet: "Vault", notes: "" },
+  { name: "Ten Lakes", lat: 37.8510, lng: -119.5870, zone: "Tioga Road", q24: 24, q7: 16, toilet: "Vault", notes: "" },
+  { name: "Luken → Lukens Lake", lat: 37.8530, lng: -119.5960, zone: "Tioga Road", q24: 6, q7: 4, toilet: "None", notes: "" },
+  { name: "Lukens Lake → Yosemite Creek", lat: 37.8520, lng: -119.5950, zone: "Tioga Road", q24: 6, q7: 4, toilet: "None", notes: "" },
+  { name: "White Wolf → Aspen Valley", lat: 37.8670, lng: -119.6440, zone: "Tioga Road", q24: 15, q7: 10, toilet: "Flush", notes: "" },
+  { name: "White Wolf → Pate Valley", lat: 37.8675, lng: -119.6445, zone: "Tioga Road", q24: 18, q7: 12, toilet: "Flush", notes: "" },
+  { name: "White Wolf → Smith Meadow", lat: 37.8665, lng: -119.6435, zone: "Tioga Road", q24: 15, q7: 10, toilet: "Flush", notes: "" },
+  { name: "White Wolf Campground", lat: 37.8660, lng: -119.6430, zone: "Tioga Road", q24: 6, q7: 4, toilet: "Flush", notes: "" },
+  { name: "Tamarack Creek", lat: 37.8180, lng: -119.6700, zone: "Tioga Road", q24: 15, q7: 10, toilet: "Vault", notes: "" },
+  { name: "South Fork Tuolumne River", lat: 37.8400, lng: -119.6200, zone: "Tioga Road", q24: 15, q7: 10, toilet: "None", notes: "" },
+
+  // Tuolumne Meadows
+  { name: "Sunrise (No Donohue Pass)", lat: 37.8370, lng: -119.4570, zone: "Tuolumne", q24: 9, q7: 6, toilet: "Vault", notes: "Half Dome eligible" },
+  { name: "Murphy Creek", lat: 37.8355, lng: -119.4555, zone: "Tuolumne", q24: 9, q7: 6, toilet: "Vault", notes: "" },
+  { name: "Cathedral Lakes", lat: 37.8734, lng: -119.3818, zone: "Tuolumne", q24: 15, q7: 10, toilet: "None", notes: "Half Dome eligible" },
+  { name: "Rafferty Creek → Vogelsang", lat: 37.8726, lng: -119.3377, zone: "Tuolumne", q24: 12, q7: 8, toilet: "Flush", notes: "Half Dome eligible" },
+  { name: "Lyell Canyon (No Donohue Pass)", lat: 37.8730, lng: -119.3370, zone: "Tuolumne", q24: 6, q7: 4, toilet: "Flush", notes: "Not JMT eligible" },
+  { name: "Lyell Canyon (Donohue Pass Eligible)", lat: 37.8722, lng: -119.3383, zone: "Tuolumne", q24: 18, q7: 12, toilet: "Flush", notes: "JMT / Donohue Pass exit" },
+  { name: "Young Lakes via Dog Lake", lat: 37.8790, lng: -119.3500, zone: "Tuolumne", q24: 12, q7: 8, toilet: "Vault", notes: "" },
+  { name: "Young Lakes via Glen Aulin Trail", lat: 37.8810, lng: -119.3560, zone: "Tuolumne", q24: 6, q7: 4, toilet: "Vault", notes: "Park at Lembert Dome" },
+  { name: "Mono/Parker Pass", lat: 37.8650, lng: -119.3200, zone: "Tuolumne", q24: 9, q7: 6, toilet: "Vault", notes: "" },
+  { name: "Glen Aulin", lat: 37.8820, lng: -119.3585, zone: "Tuolumne", q24: 15, q7: 10, toilet: "Vault", notes: "Park at Lembert Dome" },
+  { name: "Glen Aulin → Cold Canyon/Waterwheel (pass through)", lat: 37.8815, lng: -119.3590, zone: "Tuolumne", q24: 12, q7: 8, toilet: "Vault", notes: "Park at Lembert Dome" },
+  { name: "Nelson Lake (cross-country)", lat: 37.8805, lng: -119.3480, zone: "Tuolumne", q24: 9, q7: 6, toilet: "Vault", notes: "Cross-country. Lembert Dome parking", xc: true },
+  { name: "Budd Creek (cross-country)", lat: 37.8680, lng: -119.3800, zone: "Tuolumne", q24: 3, q7: 2, toilet: "None", notes: "Cross-country. No maintained trail", xc: true },
+  { name: "Gaylor Creek/Lake (cross-country)", lat: 37.9100, lng: -119.2600, zone: "Tuolumne", q24: 3, q7: 0, toilet: "Vault", notes: "Cross-country. No maintained trail", xc: true },
+
+  // Yosemite Valley
+  { name: "Happy Isles → Illilouette (No Donohue Pass)", lat: 37.7327, lng: -119.5582, zone: "Valley", q24: 3, q7: 2, toilet: "Flush", notes: "" },
+  { name: "Happy Isles → Little Yosemite Valley (No Donohue Pass)", lat: 37.7330, lng: -119.5578, zone: "Valley", q24: 15, q7: 10, toilet: "Flush", notes: "Half Dome eligible" },
+  { name: "Happy Isles → Past LYV (Donohue Pass Eligible)", lat: 37.7324, lng: -119.5586, zone: "Valley", q24: 9, q7: 6, toilet: "Flush", notes: "Half Dome eligible. JMT access" },
+  { name: "Glacier Point → Little Yosemite Valley", lat: 37.7274, lng: -119.5735, zone: "Valley", q24: 6, q7: 4, toilet: "Vault", notes: "Half Dome eligible. Not JMT eligible" },
+  { name: "Mirror Lake → Snow Creek", lat: 37.7461, lng: -119.5553, zone: "Valley", q24: 15, q7: 10, toilet: "Vault", notes: "" },
+  { name: "Yosemite Falls", lat: 37.7499, lng: -119.5964, zone: "Valley", q24: 15, q7: 10, toilet: "Flush", notes: "" },
+  { name: "Pohono Trail (Wawona Tunnel/Bridalveil Parking)", lat: 37.7164, lng: -119.6766, zone: "Valley", q24: 6, q7: 4, toilet: "Flush", notes: "" },
+  { name: "Old Big Oak Flat Road", lat: 37.7440, lng: -119.6200, zone: "Valley", q24: 6, q7: 4, toilet: "None", notes: "" },
+  { name: "Rockslides (cross-country)", lat: 37.7450, lng: -119.6050, zone: "Valley", q24: 6, q7: 4, toilet: "None", notes: "Cross-country. No maintained trail", xc: true },
+
+  // Wawona / Glacier Point
+  { name: "Chilnualna Falls", lat: 37.5554, lng: -119.6341, zone: "Wawona/Glacier Pt", q24: 24, q7: 16, toilet: "Vault", notes: "" },
+  { name: "Alder Creek", lat: 37.5500, lng: -119.6200, zone: "Wawona/Glacier Pt", q24: 18, q7: 12, toilet: "None", notes: "" },
+  { name: "Deer Camp", lat: 37.5700, lng: -119.6100, zone: "Wawona/Glacier Pt", q24: 15, q7: 10, toilet: "None", notes: "" },
+  { name: "Westfall Meadow", lat: 37.6900, lng: -119.6200, zone: "Wawona/Glacier Pt", q24: 9, q7: 6, toilet: "None", notes: "Use food lockers at McGurk Meadow" },
+  { name: "Bridalveil Creek", lat: 37.6800, lng: -119.6100, zone: "Wawona/Glacier Pt", q24: 15, q7: 10, toilet: "Flush", notes: "" },
+  { name: "McGurk Meadow", lat: 37.6920, lng: -119.6170, zone: "Wawona/Glacier Pt", q24: 9, q7: 6, toilet: "None", notes: "" },
+  { name: "Ostrander (Lost Bear Meadow)", lat: 37.6700, lng: -119.5900, zone: "Wawona/Glacier Pt", q24: 15, q7: 10, toilet: "Vault", notes: "" },
+  { name: "Mono Meadow", lat: 37.7083, lng: -119.5833, zone: "Wawona/Glacier Pt", q24: 12, q7: 8, toilet: "None", notes: "Half Dome eligible" },
+  { name: "Pohono Trail (Glacier Point)", lat: 37.7274, lng: -119.5740, zone: "Wawona/Glacier Pt", q24: 9, q7: 6, toilet: "Vault", notes: "" },
+  { name: "Pohono Trail (Taft Point)", lat: 37.7130, lng: -119.6050, zone: "Wawona/Glacier Pt", q24: 6, q7: 4, toilet: "Vault", notes: "" },
+  { name: "Glacier Point → Illilouette", lat: 37.7270, lng: -119.5730, zone: "Wawona/Glacier Pt", q24: 18, q7: 12, toilet: "Vault", notes: "" },
+
+  // Hetch Hetchy
+  { name: "Beehive Meadows", lat: 37.9500, lng: -119.7833, zone: "Hetch Hetchy", q24: 21, q7: 14, toilet: "Flush", notes: "" },
+  { name: "Rancheria Falls", lat: 37.9505, lng: -119.7840, zone: "Hetch Hetchy", q24: 21, q7: 14, toilet: "Flush", notes: "" },
+  { name: "Miguel Meadow", lat: 37.9495, lng: -119.7825, zone: "Hetch Hetchy", q24: 9, q7: 6, toilet: "Flush", notes: "" },
+  { name: "Poopenaut Valley", lat: 37.9470, lng: -119.7860, zone: "Hetch Hetchy", q24: 15, q7: 10, toilet: "None", notes: "" },
+  { name: "Mather Ranger Station", lat: 37.9100, lng: -119.7700, zone: "Hetch Hetchy", q24: 15, q7: 10, toilet: "None", notes: "" },
+  { name: "Smith Peak", lat: 37.9000, lng: -119.7600, zone: "Hetch Hetchy", q24: 9, q7: 6, toilet: "None", notes: "" },
+  { name: "Cottonwood Creek", lat: 37.9050, lng: -119.7500, zone: "Hetch Hetchy", q24: 12, q7: 8, toilet: "None", notes: "No food lockers" },
+  { name: "Base Line Camp Road", lat: 37.9150, lng: -119.7400, zone: "Hetch Hetchy", q24: 15, q7: 10, toilet: "None", notes: "No food lockers" },
+  { name: "Aspen Valley", lat: 37.9200, lng: -119.7300, zone: "Hetch Hetchy", q24: 2, q7: 1, toilet: "None", notes: "No food lockers. Lowest quota in park" },
+];
+
+const ZONE_CONFIG = {
+  "Tuolumne":          { color: "#3b82f6", bg: "#3b82f622", label: "Tuolumne Meadows" },
+  "Valley":            { color: "#ef4444", bg: "#ef444422", label: "Yosemite Valley" },
+  "Tioga Road":        { color: "#10b981", bg: "#10b98122", label: "Tioga Road" },
+  "Wawona/Glacier Pt": { color: "#f59e0b", bg: "#f59e0b22", label: "Wawona / Glacier Pt" },
+  "Hetch Hetchy":      { color: "#8b5cf6", bg: "#8b5cf622", label: "Hetch Hetchy" },
+};
+
+// State
+let activeZones = new Set(Object.keys(ZONE_CONFIG));
+let searchText = "";
+let sortBy = "name";
+let selectedName = null;
+let map, markers = [], markerMap = {};
+
+// Initialize map
+function initMap() {
+  map = L.map('map', {
+    center: [37.78, -119.55],
+    zoom: 10,
+    zoomControl: true,
+    attributionControl: true,
+  });
+
+  // Topo base layer
+  const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+    maxZoom: 17,
+    attribution: '© <a href="https://opentopomap.org">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC-BY-SA</a>) · © <a href="https://openstreetmap.org">OSM</a>'
+  });
+
+  // Satellite
+  const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 18,
+    attribution: '© Esri, Maxar, Earthstar Geographics'
+  });
+
+  // USGS Topo
+  const usgsTopo = L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 16,
+    attribution: '© USGS'
+  });
+
+  topo.addTo(map);
+
+  // Detect tile loading failure
+  let tileLoadFailed = false;
+  topo.on('tileerror', () => {
+    if (!tileLoadFailed) {
+      tileLoadFailed = true;
+      document.getElementById('tile-error').style.display = 'block';
+    }
+  });
+
+  L.control.layers({
+    "Topo (OpenTopoMap)": topo,
+    "USGS Topo": usgsTopo,
+    "Satellite (Esri)": satellite,
+  }, null, { position: 'topright' }).addTo(map);
+
+  renderMarkers();
+}
+
+function getRadius(q) {
+  if (q >= 30) return 10;
+  if (q >= 20) return 9;
+  if (q >= 12) return 7;
+  if (q >= 6) return 6;
+  return 5;
+}
+
+function renderMarkers() {
+  markers.forEach(m => map.removeLayer(m));
+  markers = [];
+  markerMap = {};
+
+  const filtered = getFiltered();
+
+  filtered.forEach(t => {
+    const zc = ZONE_CONFIG[t.zone];
+    const totalQ = t.q24 + t.q7;
+    const r = getRadius(totalQ);
+    const isXC = t.xc;
+
+    const marker = L.circleMarker([t.lat, t.lng], {
+      radius: r,
+      fillColor: zc.color,
+      color: isXC ? '#fff' : zc.color,
+      weight: isXC ? 1.5 : 1,
+      opacity: 0.9,
+      fillOpacity: 0.7,
+      dashArray: isXC ? '3,3' : null,
+    });
+
+    const noteLines = [];
+    if (t.notes) {
+      t.notes.split('. ').forEach(n => {
+        const cls = n.includes('Half Dome') ? 'hd' : (n.includes('Not') || n.includes('cross') || n.includes('Cross') || n.includes('No food')) ? 'warn' : '';
+        noteLines.push(`<div class="popup-note ${cls}">${n}</div>`);
+      });
+    }
+
+    marker.bindPopup(`
+      <div class="popup-name">${t.name}</div>
+      <div class="popup-zone" style="--zone-color:${zc.color}">${zc.label}</div>
+      <div class="popup-row"><span class="popup-label">Lottery (24wk)</span><span class="popup-val">${t.q24}/day</span></div>
+      <div class="popup-row"><span class="popup-label">Walk-up (7d)</span><span class="popup-val">${t.q7}/day</span></div>
+      <div class="popup-row"><span class="popup-label">Total quota</span><span class="popup-val" style="font-weight:700">${totalQ}/day</span></div>
+      <div class="popup-row"><span class="popup-label">Restroom</span><span class="popup-val">${t.toilet}</span></div>
+      ${noteLines.join('')}
+    `, { maxWidth: 260 });
+
+    marker.on('click', () => selectTrailhead(t.name));
+    marker.addTo(map);
+    markers.push(marker);
+    markerMap[t.name] = marker;
+  });
+}
+
+function getFiltered() {
+  let list = TRAILHEADS.filter(t => activeZones.has(t.zone));
+  if (searchText) {
+    const q = searchText.toLowerCase();
+    list = list.filter(t => t.name.toLowerCase().includes(q));
+  }
+  if (sortBy === "name") list.sort((a, b) => a.name.localeCompare(b.name));
+  else if (sortBy === "quota") list.sort((a, b) => (b.q24 + b.q7) - (a.q24 + a.q7));
+  else if (sortBy === "zone") list.sort((a, b) => a.zone.localeCompare(b.zone) || a.name.localeCompare(b.name));
+  return list;
+}
+
+function selectTrailhead(name) {
+  selectedName = (selectedName === name) ? null : name;
+  renderSidebar();
+  // Pan to marker
+  if (selectedName && markerMap[selectedName]) {
+    const m = markerMap[selectedName];
+    map.panTo(m.getLatLng());
+    m.openPopup();
+  }
+  // Scroll sidebar
+  const el = document.querySelector(`.th-item[data-name="${CSS.escape(selectedName)}"]`);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function renderSidebar() {
+  const filtered = getFiltered();
+  const totalQ = filtered.reduce((s, t) => s + t.q24 + t.q7, 0);
+
+  document.getElementById('counter').textContent = `${filtered.length} trailheads · ${totalQ} total daily permits · 2026 NPS data`;
+  document.getElementById('sidebar-count').textContent = `${filtered.length} trailheads`;
+
+  const container = document.getElementById('sidebar-list');
+  container.innerHTML = '';
+
+  filtered.forEach(t => {
+    const zc = ZONE_CONFIG[t.zone];
+    const isSel = selectedName === t.name;
+    const div = document.createElement('div');
+    div.className = `th-item${isSel ? ' selected' : ''}`;
+    div.dataset.name = t.name;
+    div.style.setProperty('--sel-bg', zc.bg);
+
+    let detailHTML = `
+      <div><span class="label">Zone:</span> ${zc.label}</div>
+      <div><span class="label">Quota:</span> ${t.q24} lottery + ${t.q7} walk-up = <strong style="color:#a4b88a">${t.q24 + t.q7}/day</strong></div>
+      <div><span class="label">Restroom:</span> ${t.toilet}</div>
+    `;
+    if (t.notes) {
+      const noteColor = t.notes.includes('Half Dome') ? '#5a9aca' : t.notes.includes('Not') || t.notes.includes('cross') || t.notes.includes('Cross') || t.notes.includes('No food') ? '#c47a3a' : '#7a8a6a';
+      detailHTML += `<div style="color:${noteColor};margin-top:2px">${t.notes}</div>`;
+    }
+
+    div.innerHTML = `
+      <div class="th-row">
+        <div class="th-name">
+          <span class="zone-dot" style="background:${zc.color}"></span>
+          <span>${t.name}</span>
+        </div>
+        <div class="th-quota"><strong>${t.q24}</strong><span style="color:#3a4a30">+</span>${t.q7}</div>
+      </div>
+      <div class="th-detail">${detailHTML}</div>
+    `;
+
+    div.addEventListener('click', () => selectTrailhead(t.name));
+    container.appendChild(div);
+  });
+}
+
+function renderZoneFilters() {
+  const container = document.getElementById('zone-filters');
+  container.innerHTML = '';
+  Object.entries(ZONE_CONFIG).forEach(([zone, cfg]) => {
+    const btn = document.createElement('button');
+    btn.className = `zone-btn${activeZones.has(zone) ? ' active' : ''}`;
+    btn.style.setProperty('--zone-color', cfg.color);
+    btn.style.setProperty('--zone-bg', cfg.bg);
+    btn.innerHTML = `<span class="zone-dot" style="background:${activeZones.has(zone) ? cfg.color : '#333'}"></span>${cfg.label}`;
+    btn.addEventListener('click', () => {
+      if (activeZones.has(zone)) activeZones.delete(zone); else activeZones.add(zone);
+      renderZoneFilters();
+      renderMarkers();
+      renderSidebar();
+    });
+    container.appendChild(btn);
+  });
+}
+
+// Events
+document.getElementById('search').addEventListener('input', (e) => {
+  searchText = e.target.value;
+  renderMarkers();
+  renderSidebar();
+});
+
+document.getElementById('sort-select').addEventListener('change', (e) => {
+  sortBy = e.target.value;
+  renderSidebar();
+});
+
+// Init
+initMap();
+renderZoneFilters();
+renderSidebar();
+</script>
+</body>
+</html>
